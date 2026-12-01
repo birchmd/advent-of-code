@@ -3,8 +3,8 @@ use {clap::Parser, std::fs};
 mod cli;
 
 const BASE_PATH: &str = env!("CARGO_MANIFEST_DIR");
-const LATEST_DAY: usize = 12;
-const LATEST_YEAR: usize = 2025;
+const LATEST_DAY: usize = 1;
+const LATEST_YEAR: usize = 2026;
 
 fn main() {
     let args = cli::Cli::parse();
@@ -23,6 +23,7 @@ fn get_solution(year: usize, day: usize) {
         2023 => aoc_2023::run(day, &data),
         2024 => aoc_2024::run(day, &data),
         2025 => aoc_2025::run(day, &data),
+        2026 => aoc_2026::run(day, &data),
         other => panic!("Unknown year {other}"),
     }
 }

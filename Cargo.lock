@@ -59,6 +59,7 @@ dependencies = [
  "aoc_2023",
  "aoc_2024",
  "aoc_2025",
+ "aoc_2026",
  "clap",
 ]
 
@@ -82,6 +83,13 @@ dependencies = [
 
 [[package]]
 name = "aoc_2025"
+version = "1.0.0"
+dependencies = [
+ "aoc-core",
+]
+
+[[package]]
+name = "aoc_2026"
 version = "1.0.0"
 dependencies = [
  "aoc-core",

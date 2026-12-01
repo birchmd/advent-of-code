@@ -8,5 +8,6 @@ edition.workspace = true
 aoc_2023.workspace = true
 aoc_2024.workspace = true
 aoc_2025.workspace = true
+aoc_2026.workspace = true
 aoc-core.workspace = true
 clap.workspace = true
