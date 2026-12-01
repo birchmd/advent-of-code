@@ -7,7 +7,7 @@ use {
     std::{cmp::Ordering, collections::HashSet},
 };
 
-const CORNERS: [u8; 4] = [b'7', b'J', b'L', b'F'];
+const CORNERS: [u8; 4] = *b"7JLF";
 
 pub struct Day10;
 

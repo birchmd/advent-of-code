@@ -94,19 +94,16 @@ fn make_contiguous2(layout: &mut [Option<usize>], file_metadata: &[(usize, u8)])
     while file_id > 0 {
         file_id -= 1;
         let (start_index, size) = file_metadata[file_id];
-        let Some(free_index) = find_free_space(layout, size as usize) else {
+        let size: usize = size.into();
+        let Some(free_index) = find_free_space(layout, size) else {
             continue;
         };
         if start_index < free_index {
             continue;
         }
-        let mut i = free_index;
-        let mut j = start_index;
-        for _ in 0..size {
+        for (i, j) in (free_index..).take(size).zip((start_index..).take(size)) {
             layout[i] = Some(file_id);
             layout[j] = None;
-            i += 1;
-            j += 1;
         }
     }
 }

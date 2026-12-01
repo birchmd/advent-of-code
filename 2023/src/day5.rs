@@ -66,14 +66,15 @@ impl Solution<'_> for Day5 {
         // to do this instead of brute force, but this works fine on my machine (runtime ~ 1min).
         std::thread::scope(|s| {
             let threads = seeds
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|x| match x {
                     [start, length] => s.spawn(|| {
                         let start = *start;
                         let end = start + *length;
                         (start..end).map(|x| seed_to_location.map(x)).min().unwrap()
                     }),
-                    _ => unreachable!(),
                 })
                 .collect::<Vec<_>>();
             threads

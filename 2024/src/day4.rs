@@ -39,7 +39,7 @@ impl Solution<'_> for Day4 {
                 let is_xmas = letters
                     .into_iter()
                     .map(|a| input[a])
-                    .zip([b'M', b'A', b'S'])
+                    .zip(*b"MAS")
                     .all(|(a, b)| a == b);
                 if is_xmas {
                     total += 1;
