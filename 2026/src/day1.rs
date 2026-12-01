@@ -8,16 +8,26 @@ impl Solution<'_> for Day1 {
     type Output2 = u32;
 
     fn parse_input(data: &'_ str) -> Self::Input {
-        todo!()
+        data.lines().map(|line| line.parse().unwrap()).collect()
     }
 
     fn part_1(input: Self::Input) -> Self::Output1 {
-        todo!()
+        let sorted = sort_by_count(&input);
+        let n = sorted.len();
+        sorted[n - 1] * sorted[n - 2] * sorted[n - 3]
     }
 
     fn part_2(input: Self::Input) -> Self::Output2 {
-        todo!()
+        let sorted = sort_by_count(&input);
+        sorted[0] * sorted[1] * sorted[2]
     }
+}
+
+fn sort_by_count(input: &[u32]) -> Vec<u32> {
+    let counts = aoc_core::count_distinct(input);
+    let mut result: Vec<u32> = counts.keys().map(|k| **k).collect();
+    result.sort_unstable_by_key(|x| counts[x]);
+    result
 }
 
 #[cfg(test)]
