@@ -89,6 +89,15 @@ impl NeighborsCreator {
         (-1, -1), // up-left
     ];
 
+    pub fn checked_add(&self, x: Position, dx: (isize, isize)) -> Option<Position> {
+        let (i, j) = checked_add(x, dx)?;
+        if i < self.n_rows && j < self.n_cols {
+            Some((i, j))
+        } else {
+            None
+        }
+    }
+
     pub fn left(&self, x: Position) -> Option<Position> {
         checked_add(x, (0, -1))
     }
