@@ -1,339 +1,225 @@
-use {
-    aoc_core::{
-        create_grid,
-        grid::{Grid, Position},
-        Solution,
-    },
-    std::{
-        cell::RefCell,
-        collections::{BTreeSet, HashMap},
-        rc::Rc,
-    },
-};
+use aoc_core::{grid::Grid, Solution};
 
 // Represent cardinal directions using bit-sets
-const E: u8 = 1;
-const N: u8 = 2;
-const W: u8 = 4;
-const S: u8 = 8;
-
-// All directions in the bit-set
-const FULL: u8 = E + N + W + S;
-
-const DIRS: [u8; 4] = [E, N, W, S];
-const CONNECTIONS: [u8; 6] = [N + S, E + W, E + S, W + S, E + N, W + N];
-const BASE_PRINT_TIME: [u64; 6] = [2, 3, 5, 7, 11, 13];
+const N: u8 = 1;
+const E: u8 = 2;
+const S: u8 = 4;
+const W: u8 = 8;
+const DIRS: [(u8, isize, isize); 4] = [(N, -1, 0), (E, 0, 1), (S, 1, 0), (W, 0, -1)];
 
 pub struct Day9;
 
 impl Solution<'_> for Day9 {
-    type Input = Grid<Tile>;
+    type Input = Grid<u16>;
     type Output1 = u64;
     type Output2 = u64;
 
     fn parse_input(data: &'_ str) -> Self::Input {
-        create_grid(data, Tile::from_char)
+        let all_traces: u16 = [N | S, W | E, S | E, S | W, N | E, N | W]
+            .iter()
+            .fold(0, |acc, &m| acc | (1 << m));
+
+        // Represent the input as a grid of bitsets (`u16` values).
+        // The bitsets contain the possible connected directions
+        // (it can represent all 2^4 = 16 possible combinations of
+        // directions, but only the combinations with exactly 2 directions
+        // are important to the problem).
+        aoc_core::create_grid(data, |c| match c {
+            b'.' => all_traces,
+            _ => 1u16 << mask_of(c).unwrap(),
+        })
     }
 
     fn part_1(mut input: Self::Input) -> Self::Output1 {
-        solve(&mut input, false);
+        propagate(&mut input);
         compute_time(&input)
     }
 
     fn part_2(mut input: Self::Input) -> Self::Output2 {
-        solve(&mut input, true);
-        compute_time(&input)
+        propagate(&mut input);
+        let ansewer = solve(input).unwrap();
+        compute_time(&ansewer)
     }
 }
 
-fn solve(grid: &mut Grid<Tile>, track_connections: bool) {
-    let mut dirty: BTreeSet<Position> = BTreeSet::new();
-    let mut unsolved: BTreeSet<Position> = BTreeSet::new();
-    let components = Components::default();
-    for position in grid.index_range() {
-        let tile = &grid[position];
-        if tile.inner.borrow().possible.len() == 1 {
-            dirty.insert(position);
-        }
-        if !tile.inner.borrow().is_obstruction {
-            components.insert(position, Component::single(position));
-            unsolved.insert(position);
-        }
-    }
-    let n_rows = grid.n_rows();
-    let n_cols = grid.n_cols();
-    for j in 0..n_cols {
-        // Implicit wall above the top row and below the bottom row
-        let position = (0, j);
-        grid[position].add_walls(N);
-        dirty.insert(position);
-
-        let position = (n_rows - 1, j);
-        grid[position].add_walls(S);
-        dirty.insert(position);
-    }
-    for i in 0..n_rows {
-        // Implicit wall to the left of first column and right of last column
-        let position = (i, 0);
-        grid[position].add_walls(W);
-        dirty.insert(position);
-
-        let position = (i, n_cols - 1);
-        grid[position].add_walls(E);
-        dirty.insert(position);
-    }
-
-    while let Some(position) = dirty.pop_first() {
-        let tile = &grid[position];
-        let (added_walls, added_connections) = tile.apply_constraints();
-        for dir in DIRS {
-            if added_walls & dir > 0 {
-                let x = offset_dir(position, dir);
-                grid[x].add_walls(opposite_dir(dir));
-                dirty.insert(x);
-            }
-            if added_connections & dir > 0 {
-                let x = offset_dir(position, dir);
-                grid[x].add_connections(opposite_dir(dir));
-                dirty.insert(x);
-                if track_connections {
-                    let my_comp = components.get(&position);
-                    let other_comp = components.get(&x);
-                    if my_comp.len() < components.len() {
-                        my_comp.append(&other_comp);
-                        other_comp.for_each(|y| {
-                            components.insert(*y, my_comp.clone());
-                        });
-                    }
-                }
-            }
-        }
-        if tile.inner.borrow().possible.len() == 1 && tile.inner.borrow().connections > 0 {
-            unsolved.remove(&position);
-            components.remove(&position).discard(&position);
-        }
-        if track_connections && !unsolved.is_empty() && dirty.is_empty() {
-            // Avoid premature closing by putting walls between same-component tiles
-            for &position in &unsolved {
-                let tile = &grid[position];
-                let my_comp = components.get(&position);
-                for dir in DIRS {
-                    if (dir & tile.inner.borrow().walls > 0)
-                        || (dir & tile.inner.borrow().connections > 0)
-                    {
-                        continue;
-                    }
-                    let x = offset_dir(position, dir);
-                    if my_comp == components.get(&x) && my_comp.len() < components.len() {
-                        tile.add_walls(dir);
-                        dirty.insert(position);
-                        let other_tile = &grid[x];
-                        other_tile.add_walls(opposite_dir(dir));
-                        dirty.insert(x);
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn compute_time(grid: &Grid<Tile>) -> u64 {
+fn compute_time(grid: &Grid<u16>) -> u64 {
     let mut total = 0;
     for (i, j) in grid.index_range() {
-        let base = grid[(i, j)].base_print_time();
+        let ch = match decided(grid[(i, j)]) {
+            Some(m) => char_of(m),
+            None => b'.',
+        };
+        let base = match ch {
+            b'|' => 2,
+            b'-' => 3,
+            b'F' => 5,
+            b'7' => 7,
+            b'L' => 11,
+            b'J' => 13,
+            _ => 0,
+        };
         let index_cost = 1 + i + 1000 * j;
         total += base * (index_cost as u64);
     }
     total
 }
 
-const fn opposite_dir(d: u8) -> u8 {
-    match d {
-        N => S,
-        S => N,
-        E => W,
-        W => E,
-        _ => panic!("Not pure direction"),
+fn opp(d: u8) -> u8 {
+    ((d << 2) | (d >> 2)) & 15
+}
+
+fn mask_of(ch: u8) -> Option<u8> {
+    Some(match ch {
+        b'#' => 0,
+        b'|' => N | S,
+        b'-' => W | E,
+        b'F' => S | E,
+        b'7' => S | W,
+        b'L' => N | E,
+        b'J' => N | W,
+        _ => return None,
+    })
+}
+
+fn char_of(mask: u8) -> u8 {
+    match mask {
+        0 => b'#',
+        m if m == N | S => b'|',
+        m if m == W | E => b'-',
+        m if m == S | E => b'F',
+        m if m == S | W => b'7',
+        m if m == N | E => b'L',
+        m if m == N | W => b'J',
+        _ => panic!("Unexpected mask"),
     }
 }
 
-const fn offset_dir((i, j): Position, dir: u8) -> Position {
-    match dir {
-        N => (i - 1, j),
-        S => (i + 1, j),
-        E => (i, j + 1),
-        W => (i, j - 1),
-        _ => panic!("Not pure direction"),
+// Returns the mask representing the
+// decided connections, or `None` if
+// multiple possibilties still remain.
+fn decided(tile: u16) -> Option<u8> {
+    if tile.count_ones() == 1 {
+        Some(tile.trailing_zeros() as u8)
+    } else {
+        None
     }
 }
 
-// Convert connection characters to the bitset
-// of directions they connect.
-const fn char_to_dir(c: u8) -> u8 {
-    match c {
-        b'-' => E + W,
-        b'|' => N + S,
-        b'F' => E + S,
-        b'J' => W + N,
-        b'7' => W + S,
-        b'L' => E + N,
-        b'#' | b'.' => 0,
-        _ => panic!("Unknown character"),
-    }
-}
-
-#[derive(Default)]
-struct Components {
-    inner: RefCell<HashMap<Position, Component>>,
-}
-
-impl Components {
-    fn insert(&self, position: Position, component: Component) {
-        self.inner.borrow_mut().insert(position, component);
-    }
-
-    fn get(&self, position: &Position) -> Component {
-        self.inner.borrow().get(position).unwrap().clone()
-    }
-
-    fn len(&self) -> usize {
-        self.inner.borrow().len()
-    }
-
-    fn remove(&self, position: &Position) -> Component {
-        self.inner.borrow_mut().remove(position).unwrap()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Component {
-    inner: Rc<RefCell<BTreeSet<Position>>>,
-}
-
-impl Component {
-    fn single(position: Position) -> Self {
-        let set = [position].into_iter().collect();
-        Self {
-            inner: Rc::new(RefCell::new(set)),
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.inner.borrow().len()
-    }
-
-    fn append(&self, other: &Self) {
-        for position in other.inner.borrow().iter().copied() {
-            self.inner.borrow_mut().insert(position);
-        }
-    }
-
-    fn discard(&self, position: &Position) {
-        self.inner.borrow_mut().remove(position);
-    }
-
-    fn for_each<F>(&self, f: F)
-    where
-        F: Fn(&Position),
-    {
-        for position in self.inner.borrow().iter() {
-            f(position);
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Tile {
-    inner: RefCell<InnerTile>,
-}
-
-impl Tile {
-    fn from_char(c: u8) -> Self {
-        let inner = InnerTile::from_char(c);
-        Self {
-            inner: RefCell::new(inner),
-        }
-    }
-
-    fn base_print_time(&self) -> u64 {
-        self.inner.borrow().base_print_time()
-    }
-
-    fn add_walls(&self, dirs: u8) {
-        self.inner.borrow_mut().add_walls(dirs);
-    }
-
-    fn add_connections(&self, dirs: u8) {
-        self.inner.borrow_mut().add_connections(dirs);
-    }
-
-    fn apply_constraints(&self) -> (u8, u8) {
-        self.inner.borrow_mut().apply_constraints()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct InnerTile {
-    // Directions we cannot connect in
-    walls: u8,
-    // Directions we are connected in
-    connections: u8,
-    // Directions we could possibly connect in
-    possible: BTreeSet<u8>,
-    is_obstruction: bool,
-}
-
-impl InnerTile {
-    fn from_char(c: u8) -> Self {
-        let dirs = char_to_dir(c);
-        let walls = 0;
-        let connections = 0;
-        let is_obstruction = c == b'#';
-        let possible: BTreeSet<u8> = match c {
-            b'.' => CONNECTIONS.into_iter().collect(),
-            b'#' => [0].into_iter().collect(),
-            _ => [dirs].into_iter().collect(),
-        };
-        Self {
-            walls,
-            connections,
-            possible,
-            is_obstruction,
-        }
-    }
-
-    fn base_print_time(&self) -> u64 {
-        for (d, t) in CONNECTIONS.into_iter().zip(BASE_PRINT_TIME) {
-            if d == self.connections {
-                return t;
+// Figure out which connections are forced based on the known ones
+// and the constraint that each tile have exactly two connections.
+// Returns `false` if the known tiles are inconsistent.
+fn propagate(grid: &mut Grid<u16>) -> bool {
+    let nc = grid.neighbor_context();
+    loop {
+        let mut changed = false;
+        for x in grid.index_range() {
+            let old = grid[x];
+            let mut new = old;
+            for m in 0..16u8 {
+                if old & (1 << m) == 0 {
+                    continue;
+                }
+                let mut ok = true;
+                for &(d, dr, dc) in &DIRS {
+                    let nb = nc.checked_add(x, (dr, dc)).map_or(1, |y| grid[y]);
+                    let has = m & d != 0;
+                    // Neighbour needs a candidate that agrees on the shared edge.
+                    let agrees =
+                        (0..16u8).any(|n| nb & (1 << n) != 0 && ((n & opp(d)) != 0) == has);
+                    if !agrees {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    new &= !(1 << m);
+                }
+            }
+            if new == 0 {
+                return false;
+            }
+            if new != old {
+                grid[x] = new;
+                changed = true;
             }
         }
-        0
+        if !changed {
+            return true;
+        }
     }
+}
 
-    fn add_walls(&mut self, dirs: u8) {
-        self.walls |= dirs;
+// False if some fully-decided closed loop has length != total trace count.
+fn loops_ok(grid: &Grid<u16>) -> bool {
+    let nc = grid.neighbor_context();
+    let total = grid.rows.iter().flatten().filter(|t| **t != 1).count();
+    let mut visited = Grid {
+        rows: vec![vec![false; grid.n_cols()]; grid.n_rows()],
+    };
+    for x in grid.index_range() {
+        if visited[x] {
+            continue;
+        }
+        let m = match decided(grid[x]) {
+            Some(m) if m != 0 => m,
+            _ => continue,
+        };
+        // Walk from `start` in the first direction of its mask.
+        let mut dir = DIRS.iter().find(|d| m & d.0 != 0).unwrap().0;
+        let mut y = x;
+        let mut len = 0usize;
+        visited[x] = true;
+        let closed = loop {
+            let &(_, dr, dc) = DIRS.iter().find(|d| d.0 == dir).unwrap();
+            y = nc.checked_add(y, (dr, dc)).unwrap();
+            len += 1;
+            if y == x {
+                break true;
+            }
+            visited[y] = true;
+            match decided(grid[y]) {
+                Some(n) if n & opp(dir) != 0 => dir = n & !opp(dir),
+                _ => break false,
+            }
+        };
+        if closed && len != total {
+            return false;
+        }
     }
+    true
+}
 
-    fn add_connections(&mut self, dirs: u8) {
-        self.connections |= dirs;
-    }
+// DFS where the search preferrs to focus on cells that have fewer
+// possibilities.
+fn solve(start: Grid<u16>) -> Option<Grid<u16>> {
+    let mut stack: Vec<Grid<u16>> = vec![start];
 
-    fn apply_constraints(&mut self) -> (u8, u8) {
-        self.possible = self
-            .possible
-            .iter()
-            .copied()
-            .filter(|p| (p & self.walls == 0) && (p & self.connections) == self.connections)
-            .collect();
-        let new_walls = FULL & !(self.possible.iter().copied().reduce(|a, b| a | b).unwrap());
-        let new_connections = self.possible.iter().copied().reduce(|a, b| a & b).unwrap();
-        let added_walls = new_walls & !self.walls;
-        let added_connections = new_connections & !self.connections;
-        self.walls = new_walls;
-        self.connections = new_connections;
-        (added_walls, added_connections)
+    while let Some(mut grid) = stack.pop() {
+        if !propagate(&mut grid) || !loops_ok(&grid) {
+            continue; // dead end: backtrack by simply popping the next state
+        }
+
+        // Pick the undecided cell with fewest candidates.
+        let pick = grid
+            .index_range()
+            .filter(|&x| grid[x].count_ones() > 1)
+            .min_by_key(|&x| grid[x].count_ones());
+
+        match pick {
+            None => return Some(grid), // fully decided; loops_ok guarantees a single circuit
+            Some(x) => {
+                // Push candidates in reverse so the lowest mask is explored first.
+                for m in (0..16u8).rev() {
+                    if grid[x] & (1 << m) != 0 {
+                        let mut next = grid.clone();
+                        next[x] = 1 << m;
+                        stack.push(next);
+                    }
+                }
+            }
+        }
     }
+    panic!("Failed to solve")
 }
 
 #[cfg(test)]
