@@ -172,6 +172,10 @@ impl NeighborsCreator {
             Box::new(|x| self.left(x)),
         ]
     }
+
+    pub fn is_on_edge(&self, (i, j): Position) -> bool {
+        i == 0 || j == 0 || i == self.n_rows - 1 || j == self.n_cols - 1
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
